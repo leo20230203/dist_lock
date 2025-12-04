@@ -53,6 +53,10 @@ func (ml *MysqlLock) lock(resID ResID) {
 	if affectRow > 0 {
 		L().Infof("Got lock. resID=%s", resID)
 		ml.locked.Store(resID, row.EXPIRE_TIME)
+	} else {
+		// do nothing
+		// 即使是锁的拥有者来执行 execUpdateHolder，affectRow 也可能等于0，因为记录更新的前提条件是锁记录已经过期了，
+		// 所以将 ml.locked.Delete(resID) 的逻辑放到 renewal 中
 	}
 }
 
@@ -91,6 +95,9 @@ func (ml *MysqlLock) renewal(resID ResID) {
 	if affectRow > 0 {
 		L().Infof("Renewal lock. resID=%s expireTime=%d", resID, row.EXPIRE_TIME)
 		ml.locked.Store(resID, row.EXPIRE_TIME)
+	} else if _, ok := ml.locked.Load(resID); ok {
+		// 未能续期锁，删除 resID
+		ml.locked.Delete(resID)
 	}
 }
 

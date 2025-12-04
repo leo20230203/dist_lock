@@ -41,12 +41,17 @@ func (rl *RedisLock) lock(resID ResID) {
 	// SET key value NX EX timeout
 	success, err := rl.cli.SetNX(string(resID), rl.uuid, time.Duration(rl.timeout)*time.Second)
 	if err != nil {
+		// 如果是因为连接不可用等错误导致的加锁失败，不改变其上一次锁状态
 		L().Errorf("rl.rdb.SetNX failed! err=%s", err.Error())
 		return
 	}
 	if success {
 		L().Infof("Got lock. resID=%s", resID)
 		rl.locked.Store(resID, time.Now().Unix()+int64(rl.timeout))
+	} else {
+		// do nothing
+		// 即使是锁的拥有者来执行 SetNX，success 也可能等于 false，因为记录更新的前提条件是 key 已经过期了，
+		// 所以将 rl.locked.Delete(resID) 的逻辑放到 renewal 中
 	}
 }
 
@@ -96,6 +101,8 @@ func (rl *RedisLock) renewal(resID ResID) {
 	if result == int64(1) {
 		L().Infof("Renewed lock. resID=%s expireTime=%d", resID, expireTime)
 		rl.locked.Store(resID, expireTime)
+	} else if _, ok := rl.locked.Load(resID); ok {
+		rl.locked.Delete(resID)
 	}
 }
 
